@@ -7,6 +7,7 @@
 #include "Tracer.h"
 #include "Version.h"
 #include "lib/md5/md5.h"
+#include <Sha256.h>
 #include <base64.h>
 
 #include <assert.h>
@@ -182,6 +183,8 @@ bool DownloadGetInfo(int id, downloadInfo& info)
 
 void DownloadInit()
 {
+	// Lets SHA-256 use the CPU's SHA instructions where it has them.
+	Sha256Prepare();
 	IDownloader::Initialize();
 }
 

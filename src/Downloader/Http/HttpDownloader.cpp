@@ -95,8 +95,15 @@ bool CHttpDownloader::DownloadUrl(const std::string& url, std::string& res)
 	d.download = nullptr;
 	if (curlres != CURLE_OK) {
 		LOG_ERROR("Error in curl %s (%s)", curl_easy_strerror(curlres), curlw.GetError().c_str());
+		return false;
 	}
-	return curlres == CURLE_OK;
+	long http_code = 0;
+	curl_easy_getinfo(curlw.GetHandle(), CURLINFO_RESPONSE_CODE, &http_code);
+	if (http_code != 200) {
+		LOG_ERROR("HTTP %ld from %s", http_code, url.c_str());
+		return false;
+	}
+	return true;
 }
 
 static std::string getRequestUrl(const std::string& name, DownloadEnum::Category cat)
@@ -220,10 +227,11 @@ bool CHttpDownloader::search(std::list<IDownload*>& res,
 			LOG_ERROR("Error downloading %s %s", url.c_str(), dlres.c_str());
 			return false;
 		}
+		const size_t found_before = res.size();
 		if (!ParseResult(item->name, dlres, res)) {
 			return false;
 		}
-		item->found = true;
+		item->found = res.size() > found_before;
 	}
 	return true;
 }
