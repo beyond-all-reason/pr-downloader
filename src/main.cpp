@@ -58,7 +58,8 @@ Environment variables:
   PRD_MAX_HTTP_REQS_PER_SEC=[0]
       Limit on number of requests per second for HTTP downloading, 0 = unlimited
   PRD_HTTP_SEARCH_URL=[https://springfiles.springrts.com/json.php]
-      URL of springfiles used to download maps etc.
+      Space separated search URLs used to download maps etc. Asked in order
+      until one finds the item.
   PRD_DISABLE_CERT_CHECK=[false]|true
       Allows to disable TLS certificate validation, useful for testing.
 )env";

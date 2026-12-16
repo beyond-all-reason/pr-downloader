@@ -22,6 +22,7 @@ add_library(pr-downloader
     FileSystem/FileSystem.cpp
     FileSystem/HashGzip.cpp
     FileSystem/HashMD5.cpp
+    FileSystem/HashSHA256.cpp
     FileSystem/IHash.cpp
     FileSystem/SevenZipArchive.cpp
     FileSystem/ZipArchive.cpp
