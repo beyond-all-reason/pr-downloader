@@ -3,7 +3,6 @@
 #pragma once
 
 #define HTTP_SEARCH_URL "https://springfiles.springrts.com/json.php"
-#define HUB_SEARCH_URL "https://hub.coilbox.org/api/v1/archives/search"
 #define MAX_PARALLEL_DOWNLOADS 10
 
 #include <optional>

@@ -444,8 +444,7 @@ class TestDownloading(unittest.TestCase):
                 'PRD_RAPID_USE_STREAMER':
                     'true' if use_streamer else 'false',
                 'PRD_HTTP_SEARCH_URL':
-                    f'{self.rapid.base_url}/springfiles',
-                'PRD_HUB_SEARCH_URL':
+                    f'{self.rapid.base_url}/springfiles '
                     f'{self.rapid.base_url}/hub/search',
             }
             env.update(os.environ)
@@ -484,8 +483,8 @@ class TestDownloading(unittest.TestCase):
             'PRD_RAPID_REPO_MASTER':
                 f'{self.rapid.base_url}/{self.rapid.rapid_filename()}',
             'PRD_RAPID_USE_STREAMER': 'false',
-            'PRD_HTTP_SEARCH_URL': f'{self.rapid.base_url}/springfiles',
-            'PRD_HUB_SEARCH_URL': f'{self.rapid.base_url}/hub/search',
+            'PRD_HTTP_SEARCH_URL': f'{self.rapid.base_url}/springfiles '
+                                   f'{self.rapid.base_url}/hub/search',
         })
         run_env.update(env or {})
         dl_args = []
@@ -1025,25 +1024,15 @@ class TestDownloading(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(hub, [])
 
-    def test_engine_never_asks_hub(self) -> None:
+    def test_single_search_url_never_asks_hub(self) -> None:
         hub: list[str] = []
         self.server.add_resolver(json_resolver('/springfiles', [], []))
         self.server.add_resolver(json_resolver('/hub/search', [], hub))
 
         with self.server.serve():
-            code, _ = self.call_download(engines=['105.1.1'])
-
-        self.assertEqual(code, 1)
-        self.assertEqual(hub, [])
-
-    def test_empty_hub_url_disables_hub(self) -> None:
-        hub: list[str] = []
-        self.server.add_resolver(json_resolver('/springfiles', [], []))
-        self.server.add_resolver(json_resolver('/hub/search', [], hub))
-
-        with self.server.serve():
-            code, output = self.call_download(maps=['Comet Catcher 1.8'],
-                                              env={'PRD_HUB_SEARCH_URL': ''})
+            code, output = self.call_download(
+                maps=['Comet Catcher 1.8'],
+                env={'PRD_HTTP_SEARCH_URL': f'{self.rapid.base_url}/springfiles'})
 
         self.assertEqual(code, 1)
         self.assertIn("Failed to find 'Comet Catcher 1.8'", output)

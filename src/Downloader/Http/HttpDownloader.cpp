@@ -107,10 +107,17 @@ bool CHttpDownloader::DownloadUrl(const std::string& url, std::string& res)
 	return true;
 }
 
-static std::string getSearchUrl(const char* env_name, const char* default_url)
+// PRD_HTTP_SEARCH_URL holds one or more search URLs separated by spaces.
+static std::vector<std::string> getSearchUrls()
 {
-	const char* env_url = std::getenv(env_name);
-	return env_url != nullptr ? env_url : default_url;
+	const char* env_urls = std::getenv("PRD_HTTP_SEARCH_URL");
+	std::istringstream stream(env_urls != nullptr ? env_urls : HTTP_SEARCH_URL);
+	std::vector<std::string> urls;
+	std::string url;
+	while (stream >> url) {
+		urls.push_back(url);
+	}
+	return urls;
 }
 
 static std::string getRequestUrl(const std::string& search_url, const std::string& name,
@@ -218,13 +225,6 @@ bool CHttpDownloader::ParseResult(const std::string& /*name*/, const std::string
 	return true;
 }
 
-// The coilbox hub holds maps and games, not engines.
-static bool askHub(DownloadEnum::Category cat)
-{
-	return cat == DownloadEnum::CAT_MAP || cat == DownloadEnum::CAT_GAME ||
-	       cat == DownloadEnum::CAT_NONE;
-}
-
 // Asks one search service for the item and adds what it finds to res. Marks
 // the item found when anything was added. False when the request or its
 // answer failed, in which case nothing is added.
@@ -251,19 +251,22 @@ bool CHttpDownloader::search(std::list<IDownload*>& res,
                              const std::vector<DownloadSearchItem*>& items)
 {
 	TRACE();
-	const std::string springfiles_url = getSearchUrl("PRD_HTTP_SEARCH_URL", HTTP_SEARCH_URL);
-	const std::string hub_url = getSearchUrl("PRD_HUB_SEARCH_URL", HUB_SEARCH_URL);
+	const std::vector<std::string> search_urls = getSearchUrls();
 	for (auto& item : items) {
 		if (item->found) {
 			continue;
 		}
 		LOG_DEBUG("%s", item->name.c_str());
-		const bool springfiles_ok = searchUrl(springfiles_url, *item, res);
-		if (!item->found && !hub_url.empty() && askHub(item->category)) {
-			LOG_INFO("Asking the coilbox hub for %s", item->name.c_str());
-			searchUrl(hub_url, *item, res);
+		// Ask each URL in turn until one has the item. The search fails only
+		// when every URL failed to answer.
+		bool answered = search_urls.empty();
+		for (const std::string& search_url : search_urls) {
+			answered = searchUrl(search_url, *item, res) || answered;
+			if (item->found) {
+				break;
+			}
 		}
-		if (!springfiles_ok && !item->found) {
+		if (!answered) {
 			return false;
 		}
 	}
