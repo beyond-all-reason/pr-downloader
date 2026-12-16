@@ -1115,6 +1115,21 @@ class TestDownloading(unittest.TestCase):
         self.assert_map('Alpha 1.0', on_springfiles)
         self.assert_map('Beta 2.0', on_hub)
 
+    def test_unhosted_dependency_does_not_block_the_game(self) -> None:
+        repo = self.rapid.add_repo('game')
+        archive = repo.add_archive('test', 'Game test', ['Missing Addon 1.0'])
+        archive.add_file('a.txt', b'a')
+        self.rapid.save(self.serving_root)
+        self.server.add_resolver(json_resolver('/springfiles', [], []))
+        self.server.add_resolver(json_resolver('/hub/search', [], []))
+
+        with self.server.serve():
+            code, output = self.call_download(games=['game:test'])
+
+        self.assertEqual(code, 0)
+        self.assertIn('Missing Addon 1.0', output)
+        self.assertTrue(self.verify_downloaded_rapid('game:test'))
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(add_help=False)

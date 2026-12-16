@@ -259,10 +259,11 @@ bool addDepends(std::list<IDownload*>& dls)
 		if (!depend_items.empty() && !search(depend_items, depends_dls)) {
 			return false;
 		}
+		// Many published games name dependencies nobody hosts, so a missing one
+		// must not stop the game itself from downloading.
 		for (auto const& item : depend_items) {
 			if (!item.found) {
-				LOG_ERROR("Failed to find dependency %s", item.name.c_str());
-				return false;
+				LOG_WARN("Failed to find dependency %s, skipping it", item.name.c_str());
 			}
 		}
 
