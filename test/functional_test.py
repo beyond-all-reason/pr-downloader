@@ -939,6 +939,182 @@ class TestDownloading(unittest.TestCase):
                   'rb') as f:
             self.assertEqual(f.read(), contents)
 
+    def hub_map(self, name: str, contents: bytes, sha256: str = '') -> object:
+        """Serves a map behind a hub style redirect and returns its search entry."""
+        filename = f'{name}.sd7'
+        self.serve_file(f'files/maps/{filename}', contents)
+        redirect = f'/hub/dl/{urllib.parse.quote(name)}'
+
+        def resolver(handler: HTTPHandler) -> tuple[bool, Optional[BinaryIO]]:
+            if handler.path != redirect:
+                return False, None
+            handler.send_response(HTTPStatus.FOUND)
+            handler.send_header('Location',
+                                f'/files/maps/{urllib.parse.quote(filename)}')
+            handler.send_header('Content-Length', '0')
+            handler.end_headers()
+            return True, None
+
+        self.server.add_resolver(resolver)
+        return {
+            'category': 'map',
+            'springname': name,
+            'version': '',
+            'filename': filename,
+            'size': len(contents),
+            'sha256': sha256 or hashlib.sha256(contents).hexdigest(),
+            'mirrors': [f'{self.rapid.base_url}{redirect}'],
+        }
+
+    def assert_map(self, name: str, contents: bytes) -> None:
+        with open(os.path.join(self.dest_root, 'maps', f'{name}.sd7'),
+                  'rb') as f:
+            self.assertEqual(f.read(), contents)
+
+    def test_hub_hit_after_springfiles_miss(self) -> None:
+        contents = b'a map only the hub has'
+        hub: list[str] = []
+        self.server.add_resolver(json_resolver('/springfiles', [], []))
+        self.server.add_resolver(
+            json_resolver('/hub/search',
+                          [self.hub_map('Comet Catcher 1.8', contents)], hub))
+
+        with self.server.serve():
+            code, _ = self.call_download(maps=['Comet Catcher 1.8'])
+
+        self.assertEqual(code, 0)
+        self.assert_map('Comet Catcher 1.8', contents)
+        self.assertEqual(len(hub), 1)
+        self.assertIn('springname=Comet%20Catcher%201.8', hub[0])
+        self.assertIn('category=map', hub[0])
+
+    def test_hub_sha256_mismatch_fails(self) -> None:
+        hub: list[str] = []
+        self.server.add_resolver(json_resolver('/springfiles', [], []))
+        self.server.add_resolver(
+            json_resolver('/hub/search', [
+                self.hub_map('Comet Catcher 1.8', b'corrupt', sha256='0' * 64)
+            ], hub))
+
+        with self.server.serve():
+            code, output = self.call_download(maps=['Comet Catcher 1.8'])
+
+        self.assertNotEqual(code, 0)
+        self.assertIn('hash validation failed', output)
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(self.dest_root, 'maps', 'Comet Catcher 1.8.sd7')))
+
+    def test_springfiles_hit_skips_hub(self) -> None:
+        contents = b'on springfiles'
+        url = self.serve_file('files/maps/Comet Catcher 1.8.sd7', contents)
+        hub: list[str] = []
+        self.server.add_resolver(
+            json_resolver('/springfiles', [{
+                'category': 'map',
+                'springname': 'Comet Catcher 1.8',
+                'filename': 'Comet Catcher 1.8.sd7',
+                'md5': hashlib.md5(contents).hexdigest(),
+                'mirrors': [url],
+            }], []))
+        self.server.add_resolver(json_resolver('/hub/search', [], hub))
+
+        with self.server.serve():
+            code, _ = self.call_download(maps=['Comet Catcher 1.8'])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(hub, [])
+
+    def test_engine_never_asks_hub(self) -> None:
+        hub: list[str] = []
+        self.server.add_resolver(json_resolver('/springfiles', [], []))
+        self.server.add_resolver(json_resolver('/hub/search', [], hub))
+
+        with self.server.serve():
+            code, _ = self.call_download(engines=['105.1.1'])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(hub, [])
+
+    def test_empty_hub_url_disables_hub(self) -> None:
+        hub: list[str] = []
+        self.server.add_resolver(json_resolver('/springfiles', [], []))
+        self.server.add_resolver(json_resolver('/hub/search', [], hub))
+
+        with self.server.serve():
+            code, output = self.call_download(maps=['Comet Catcher 1.8'],
+                                              env={'PRD_HUB_SEARCH_URL': ''})
+
+        self.assertEqual(code, 1)
+        self.assertIn("Failed to find 'Comet Catcher 1.8'", output)
+        self.assertEqual(hub, [])
+
+    def test_springfiles_error_falls_back_to_hub(self) -> None:
+        contents = b'springfiles is down'
+        self.server.add_resolver(
+            json_resolver('/springfiles', b'oops', [],
+                          HTTPStatus.INTERNAL_SERVER_ERROR))
+        self.server.add_resolver(
+            json_resolver('/hub/search',
+                          [self.hub_map('Comet Catcher 1.8', contents)], []))
+
+        with self.server.serve():
+            code, _ = self.call_download(maps=['Comet Catcher 1.8'])
+
+        self.assertEqual(code, 0)
+        self.assert_map('Comet Catcher 1.8', contents)
+
+    def test_hub_error_is_not_found(self) -> None:
+        for body, status in ((b'oops', HTTPStatus.INTERNAL_SERVER_ERROR),
+                             (b'not json', HTTPStatus.OK)):
+            with self.subTest(status=status, body=body):
+                self.server.clear_resolvers()
+                self.server.add_resolver(json_resolver('/springfiles', [], []))
+                self.server.add_resolver(
+                    json_resolver('/hub/search', body, [], status))
+
+                with self.server.serve():
+                    code, output = self.call_download(
+                        maps=['Comet Catcher 1.8'])
+
+                self.assertEqual(code, 1)
+                self.assertIn("Failed to find 'Comet Catcher 1.8'", output)
+
+    def test_mixed_batch(self) -> None:
+        on_springfiles = b'alpha on springfiles'
+        on_hub = b'beta on the hub'
+        url = self.serve_file('files/maps/Alpha 1.0.sd7', on_springfiles)
+        alpha = {
+            'category': 'map',
+            'springname': 'Alpha 1.0',
+            'filename': 'Alpha 1.0.sd7',
+            'md5': hashlib.md5(on_springfiles).hexdigest(),
+            'mirrors': [url],
+        }
+        beta = self.hub_map('Beta 2.0', on_hub)
+
+        def by_name(path: str, answers: dict[str, object]) -> Resolver:
+
+            def resolver(
+                    handler: HTTPHandler) -> tuple[bool, Optional[BinaryIO]]:
+                base, _, query = handler.path.partition('?')
+                if base != path:
+                    return False, None
+                name = urllib.parse.parse_qs(query)['springname'][0]
+                return json_resolver(path, answers.get(name, []), [])(handler)
+
+            return resolver
+
+        self.server.add_resolver(by_name('/springfiles', {'Alpha 1.0': [alpha]}))
+        self.server.add_resolver(by_name('/hub/search', {'Beta 2.0': [beta]}))
+
+        with self.server.serve():
+            code, _ = self.call_download(maps=['Alpha 1.0', 'Beta 2.0'])
+
+        self.assertEqual(code, 0)
+        self.assert_map('Alpha 1.0', on_springfiles)
+        self.assert_map('Beta 2.0', on_hub)
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(add_help=False)

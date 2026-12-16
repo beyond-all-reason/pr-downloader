@@ -38,6 +38,7 @@
 #include "FileSystem/File.h"
 #include "FileSystem/FileSystem.h"
 #include "FileSystem/HashMD5.h"
+#include "FileSystem/HashSHA256.h"
 #include "IOThreadPool.h"
 #include "Logger.h"
 #include "Throttler.h"
@@ -106,15 +107,16 @@ bool CHttpDownloader::DownloadUrl(const std::string& url, std::string& res)
 	return true;
 }
 
-static std::string getRequestUrl(const std::string& name, DownloadEnum::Category cat)
+static std::string getSearchUrl(const char* env_name, const char* default_url)
 {
-	std::string http_search_url = HTTP_SEARCH_URL;
-	const char* http_search_url_env = std::getenv("PRD_HTTP_SEARCH_URL");
-	if (http_search_url_env != nullptr) {
-		http_search_url = http_search_url_env;
-	}
+	const char* env_url = std::getenv(env_name);
+	return env_url != nullptr ? env_url : default_url;
+}
 
-	std::string url = http_search_url + std::string("?");
+static std::string getRequestUrl(const std::string& search_url, const std::string& name,
+                                 DownloadEnum::Category cat)
+{
+	std::string url = search_url + std::string("?");
 	if (cat != DownloadEnum::CAT_NONE) {
 		url += "category=" + CurlWrapper::EscapeUrl(DownloadEnum::getCat(cat)) + std::string("&");
 	}
@@ -194,6 +196,10 @@ bool CHttpDownloader::ParseResult(const std::string& /*name*/, const std::string
 			dl->hash->Set(resfile["md5"].asString());
 			dl->out_hash = std::make_unique<HashMD5>();
 			dl->write_md5sum = true;
+		} else if (resfile["sha256"].isString()) {
+			dl->hash = std::make_unique<HashSHA256>();
+			dl->hash->Set(resfile["sha256"].asString());
+			dl->out_hash = std::make_unique<HashSHA256>();
 		}
 		if (resfile["size"].isInt()) {
 			dl->size = resfile["size"].asInt();
@@ -212,26 +218,54 @@ bool CHttpDownloader::ParseResult(const std::string& /*name*/, const std::string
 	return true;
 }
 
+// The coilbox hub holds maps and games, not engines.
+static bool askHub(DownloadEnum::Category cat)
+{
+	return cat == DownloadEnum::CAT_MAP || cat == DownloadEnum::CAT_GAME ||
+	       cat == DownloadEnum::CAT_NONE;
+}
+
+// Asks one search service for the item and adds what it finds to res. Marks
+// the item found when anything was added. False when the request or its
+// answer failed, in which case nothing is added.
+static bool searchUrl(const std::string& search_url, DownloadSearchItem& item,
+                      std::list<IDownload*>& res)
+{
+	std::string dlres;
+	const std::string url = getRequestUrl(search_url, item.name, item.category);
+	if (!CHttpDownloader::DownloadUrl(url, dlres)) {
+		LOG_ERROR("Error downloading %s %s", url.c_str(), dlres.c_str());
+		return false;
+	}
+	std::list<IDownload*> found;
+	if (!CHttpDownloader::ParseResult(item.name, dlres, found)) {
+		IDownloader::freeResult(found);
+		return false;
+	}
+	item.found = !found.empty();
+	res.splice(res.end(), found);
+	return true;
+}
+
 bool CHttpDownloader::search(std::list<IDownload*>& res,
                              const std::vector<DownloadSearchItem*>& items)
 {
 	TRACE();
+	const std::string springfiles_url = getSearchUrl("PRD_HTTP_SEARCH_URL", HTTP_SEARCH_URL);
+	const std::string hub_url = getSearchUrl("PRD_HUB_SEARCH_URL", HUB_SEARCH_URL);
 	for (auto& item : items) {
 		if (item->found) {
 			continue;
 		}
 		LOG_DEBUG("%s", item->name.c_str());
-		std::string dlres;
-		const std::string url = getRequestUrl(item->name, item->category);
-		if (!DownloadUrl(url, dlres)) {
-			LOG_ERROR("Error downloading %s %s", url.c_str(), dlres.c_str());
+		const bool springfiles_ok = searchUrl(springfiles_url, *item, res);
+		if (!item->found && !hub_url.empty() && askHub(item->category)) {
+			LOG_INFO("Asking the coilbox hub for %s", item->name.c_str());
+			searchUrl(hub_url, *item, res);
+		}
+		if (!springfiles_ok && !item->found) {
 			return false;
 		}
-		const size_t found_before = res.size();
-		if (!ParseResult(item->name, dlres, res)) {
-			return false;
-		}
-		item->found = res.size() > found_before;
 	}
 	return true;
 }
