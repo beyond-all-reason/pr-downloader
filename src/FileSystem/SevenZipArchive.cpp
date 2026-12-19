@@ -132,7 +132,7 @@ CSevenZipArchive::CSevenZipArchive(const std::string& name)
 	lookStream.buf = static_cast<Byte*>(ISzAlloc_Alloc(&allocImp, kInputBufSize));
 	assert(lookStream.buf != NULL);
 	lookStream.bufSize = kInputBufSize;
-	LookToRead2_Init(&lookStream);
+	LookToRead2_INIT(&lookStream);
 
 	CrcGenerateTable();
 
