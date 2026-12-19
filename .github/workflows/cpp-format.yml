@@ -1,14 +1,17 @@
 name: Check C++ formatting
-on: 
+on:
   pull_request:
   push:
-    branches:
-      - master
+    branches: [master]
+
+permissions:
+  contents: read
+
 jobs:
   cpp-format:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v3
-      - uses: DoozyX/clang-format-lint-action@v0.14
+      - uses: actions/checkout@v7.0.1
+      - uses: jidicula/clang-format-action@v4.19.0
         with:
-          clangFormatVersion: 14
+          clang-format-version: '23'
