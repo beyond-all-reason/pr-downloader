@@ -125,13 +125,17 @@ CSevenZipArchive::CSevenZipArchive(const std::string& name)
 
 #ifdef _WIN32
 	WRes wres = InFile_OpenW(&archiveStream.file, s2ws(name).c_str());
-#else
-	WRes wres = InFile_Open(&archiveStream.file, name.c_str());
-#endif
 	if (wres != 0) {
-		LOG_ERROR("Error opening %s %s", name.c_str(), strerror(wres));
+		LOG_ERROR("Error opening %s: code %u", name.c_str(), static_cast<unsigned>(wres));
 		return;
 	}
+#else
+	WRes wres = InFile_Open(&archiveStream.file, name.c_str());
+	if (wres != 0) {
+		LOG_ERROR("Error opening %s: %s", name.c_str(), strerror(wres));
+		return;
+	}
+#endif
 
 	FileInStream_CreateVTable(&archiveStream);
 	archiveStream.wres = 0;
