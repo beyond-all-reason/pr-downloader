@@ -38,6 +38,7 @@ add_library(7zip
     Sha256.c
     Sha256Opt.c
     Sort.c
+    SwapBytes.c
     Threads.c
     Xz.c
     XzCrc64.c
@@ -48,9 +49,9 @@ add_library(7zip
 )
 
 if(WIN32)
-    target_compile_definitions(7zip 
-        PRIVATE -D_7ZIP_LARGE_PAGES -DUNICODE -D_UNICODE)
-endif ()
+    target_compile_definitions(7zip
+        PRIVATE -DUNICODE -D_UNICODE)
+endif()
 
 target_include_directories(7zip
   INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
