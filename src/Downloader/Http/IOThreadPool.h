@@ -66,8 +66,7 @@ public:
 	}
 
 private:
-	struct Close {
-	};
+	struct Close {};
 
 	// Submits more work to the queue. All work submitted for the same
 	// handle will execute synchronously in the FIFO order.
