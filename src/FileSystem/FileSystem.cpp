@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <thread>
 #include <zlib.h>
@@ -582,6 +583,35 @@ bool CFileSystem::extractEngine(const std::string& filename, const std::string& 
 	return true;
 }
 
+static bool isSafeArchiveEntryPath(const std::string& name)
+{
+	if (name.empty() || name[0] == '/' || name[0] == '\\') {
+		return false;
+	}
+	if (name.find('\0') != std::string::npos) {
+		return false;
+	}
+	size_t start = 0;
+	while (start <= name.size()) {
+		size_t end = name.find_first_of("/\\", start);
+		if (end == std::string::npos) {
+			end = name.size();
+		}
+		const std::string_view part(name.data() + start, end - start);
+		if (part == "..") {
+			return false;
+		}
+		if (start == 0 && part.find(':') != std::string_view::npos) {
+			return false;
+		}
+		if (end == name.size()) {
+			break;
+		}
+		start = end + 1;
+	}
+	return true;
+}
+
 bool CFileSystem::extract(const std::string& filename, const std::string& dstdir, bool overwrite)
 {
 	LOG_INFO("Extracting %s to %s", filename.c_str(), dstdir.c_str());
@@ -605,6 +635,11 @@ bool CFileSystem::extract(const std::string& filename, const std::string& dstdir
 		std::string name;
 		int size, mode;
 		archive->FileInfo(i, name, size, mode);
+		if (!isSafeArchiveEntryPath(name)) {
+			LOG_ERROR("Unsafe path in archive %s: %s", filename.c_str(), name.c_str());
+			delete archive;
+			return false;
+		}
 		if (!archive->GetFile(i, buf)) {
 			LOG_ERROR("Error extracting %s from %s", name.c_str(), filename.c_str());
 			delete archive;
