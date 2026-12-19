@@ -37,7 +37,7 @@ BOOST_AUTO_TEST_CASE(HashGzipTest)
 		190, 243, 208, 79, 93, 73, 243, 88, 174, 188, 69, 217, 214, 120, 1, 52, 234, 240, 146, 202,
 		134, 1, 0,
 		// We add and allow some additional data past stream end as it's
-	    // supposed to be ignored by zlib.
+		// supposed to be ignored by zlib.
 		23, 12, 43, 12, 41, 0, 0, 4, 2, 4};
 	std::string input_hash = "9a3b049769e61efaced3b73adb6fc43e";
 

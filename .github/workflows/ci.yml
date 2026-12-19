@@ -1,0 +1,44 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-format:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jidicula/clang-format-action@v4.19.0
+        with:
+          clang-format-version: '23'
+
+  build-and-test:
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        include:
+          - { cc: gcc-15, cxx: g++-15 }
+          - { cc: clang-22, cxx: clang++-22 }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libboost-test-dev zlib1g-dev
+      - run: cmake -B build -DPRD_TESTS=ON && cmake --build build --parallel $(nproc)
+      - run: ctest --test-dir build --output-on-failure
+      - run: ./test/functional_test.py --pr-downloader-path build/src/pr-downloader
+
+  verify-lockfile:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
