@@ -200,7 +200,7 @@ bool CSevenZipArchive::GetFile(unsigned int fid, std::vector<unsigned char>& buf
 	size_t outSizeProcessed;
 	const SRes res =
 		SzArEx_Extract(&db, &lookStream.vt, fileData[fid].fp, &blockIndex, &outBuffer,
-	                   &outBufferSize, &offset, &outSizeProcessed, &allocImp, &allocTempImp);
+		               &outBufferSize, &offset, &outSizeProcessed, &allocImp, &allocTempImp);
 	if (res == SZ_OK) {
 		buffer.resize(outSizeProcessed);
 		if (outSizeProcessed > 0) {

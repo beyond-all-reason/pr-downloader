@@ -329,7 +329,7 @@ std::optional<std::vector<std::pair<std::string, HashMD5>>> CFileSystem::getPool
 				WIN32_FIND_DATAW fileInfo;
 				HANDLE searchHandle =
 					FindFirstFileExW(dir, FindExInfoBasic, &fileInfo, FindExSearchNameMatch, NULL,
-				                     FIND_FIRST_EX_LARGE_FETCH);
+					                 FIND_FIRST_EX_LARGE_FETCH);
 
 				if (searchHandle == INVALID_HANDLE_VALUE) {
 					if (GetLastError() == ERROR_PATH_NOT_FOUND) {
