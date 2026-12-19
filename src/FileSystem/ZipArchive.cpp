@@ -16,12 +16,21 @@ CZipArchive::CZipArchive(const std::string& archiveName)
 		return;
 	}
 
+	unz_global_info64 globalZipInfo{};
+	if (unzGetGlobalInfo64(zip, &globalZipInfo) == UNZ_OK) {
+		fileData.reserve(globalZipInfo.number_entry);
+	}
+
 	// We need to map file positions to speed up opening later
 	for (int ret = unzGoToFirstFile(zip); ret == UNZ_OK; ret = unzGoToNextFile(zip)) {
 		unz_file_info info;
 		char fName[512];
 
-		unzGetCurrentFileInfo(zip, &info, fName, 512, nullptr, 0, nullptr, 0);
+		if (unzGetCurrentFileInfo(zip, &info, fName, sizeof(fName), nullptr, 0, nullptr, 0) !=
+		    UNZ_OK) {
+			continue;
+		}
+		fName[sizeof(fName) - 1] = '\0';
 
 		const std::string fLowerName = fName;
 		if (fLowerName.empty()) {
@@ -33,7 +42,9 @@ CZipArchive::CZipArchive(const std::string& archiveName)
 		}
 
 		FileData fd;
-		unzGetFilePos(zip, &fd.fp);
+		if (unzGetFilePos(zip, &fd.fp) != UNZ_OK) {
+			continue;
+		}
 		fd.size = info.uncompressed_size;
 		fd.origName = fName;
 		fd.crc = info.crc;
@@ -41,7 +52,7 @@ CZipArchive::CZipArchive(const std::string& archiveName)
 		if (info.external_fa > 0) {
 			fd.mode = info.external_fa >> 16;
 		}
-		fileData.push_back(fd);
+		fileData.push_back(std::move(fd));
 		//		lcNameIndex[fLowerName] = fileData.size() - 1;
 	}
 }
@@ -85,25 +96,30 @@ unsigned int CZipArchive::GetCrc32(unsigned int fid)
 bool CZipArchive::GetFile(unsigned int fid, std::vector<unsigned char>& buffer)
 {
 	// Prevent opening files on missing/invalid archives
-	if (!zip) {
+	if (!zip || fid >= fileData.size()) {
 		return false;
 	}
 	//	assert(IsFileId(fid));
 
-	unzGoToFilePos(zip, &fileData[fid].fp);
+	if (unzGoToFilePos(zip, &fileData[fid].fp) != UNZ_OK) {
+		return false;
+	}
 
 	unz_file_info fi;
-	unzGetCurrentFileInfo(zip, &fi, nullptr, 0, nullptr, 0, nullptr, 0);
+	if (unzGetCurrentFileInfo(zip, &fi, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK) {
+		return false;
+	}
 
 	if (unzOpenCurrentFile(zip) != UNZ_OK) {
 		return false;
 	}
 
+	buffer.clear();
 	buffer.resize(fi.uncompressed_size);
 
 	bool ret = true;
 	if (!buffer.empty() &&
-	    unzReadCurrentFile(zip, &buffer[0], fi.uncompressed_size) != (int)fi.uncompressed_size) {
+	    unzReadCurrentFile(zip, buffer.data(), buffer.size()) != static_cast<int>(buffer.size())) {
 		ret = false;
 	}
 
