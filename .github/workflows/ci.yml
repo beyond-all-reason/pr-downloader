@@ -18,6 +18,14 @@ jobs:
 
   build-and-test:
     runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        include:
+          - { cc: gcc-15, cxx: g++-15 }
+          - { cc: clang-22, cxx: clang++-22 }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
