@@ -24,17 +24,17 @@ public:
 
 private:
 	struct FileData {
-		int fp;
+		int fp = 0;
 		/**
 		 * Real/unpacked size of the file in bytes.
 		 */
-		int size;
+		int size = 0;
 		std::string origName;
 
 		/**
 		 * file mode
 		 */
-		int mode;
+		int mode = 0644;
 	};
 
 	std::vector<FileData> fileData;
@@ -43,9 +43,9 @@ private:
 	Byte* outBuffer = nullptr;
 	size_t outBufferSize = 0;
 
-	CFileInStream archiveStream;
-	CSzArEx db;
-	CLookToRead2 lookStream;
+	CFileInStream archiveStream{};
+	CSzArEx db{};
+	CLookToRead2 lookStream{};
 	ISzAlloc allocImp;
 	ISzAlloc allocTempImp;
 
