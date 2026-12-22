@@ -77,5 +77,5 @@ class ArgumentParseEx : public std::runtime_error
 public:
 	template <class T>
 	ArgumentParseEx(T&& arg)
-		: std::runtime_error(std::forward<T>(arg)){};
+		: std::runtime_error(std::forward<T>(arg)) {};
 };

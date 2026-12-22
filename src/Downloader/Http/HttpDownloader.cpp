@@ -420,7 +420,7 @@ static void writeMd5SumFile(DownloadData* data)
 
 	std::stringstream outBuf;
 	outBuf << data->download->hash->toString() << "  "
-		   << pathToU8(u8ToPath(data->download->name).filename()) << "\n";
+	       << pathToU8(u8ToPath(data->download->name).filename()) << "\n";
 	const std::string outBufStr = outBuf.str();
 
 	for (std::size_t pos = 0; pos < outBufStr.size();) {

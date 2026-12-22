@@ -1,0 +1,89 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-format:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jidicula/clang-format-action@v4.19.0
+        with:
+          clang-format-version: '23'
+
+  build-and-test:
+    name: build-and-test (${{ matrix.os }}${{ matrix.cc && format(', {0}', matrix.cc) || '' }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, annotate: true }
+          - { os: ubuntu-26.04, cc: clang-22, cxx: clang++-22, annotate: true }
+          - { os: ubuntu-26.04-arm, cc: gcc-15, cxx: g++-15 }
+          - { os: ubuntu-26.04-arm, cc: clang-22, cxx: clang++-22 }
+          - { os: macos-26 }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libboost-test-dev zlib1g-dev
+      - if: runner.os == 'macOS'
+        run: brew install boost
+      - if: matrix.annotate
+        run: echo "::add-matcher::.github/matchers/compiler.json"
+      - run: cmake -B build -DPRD_TESTS=ON && cmake --build build --parallel 4
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 test/functional_test.py --pr-downloader-path build/src/pr-downloader
+
+  build-and-test-windows:
+    name: build-and-test (${{ matrix.os }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x64, triplet: x64-windows, annotate: true }
+          - { os: windows-11-arm, arch: ARM64, triplet: arm64-windows }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.os }}-${{ matrix.triplet }}-curl-zlib-boost-test
+      - env:
+          VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}\vcpkg-cache,readwrite
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg.exe" install --triplet "${{ matrix.triplet }}" curl zlib boost-test
+      - if: matrix.annotate
+        run: echo "::add-matcher::.github/matchers/compiler.json"
+      - run: |
+          cmake -B build -DPRD_TESTS=ON -A "${{ matrix.arch }}" \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}"
+          cmake --build build --config RelWithDebInfo --parallel 4
+      - run: ctest --test-dir build -C RelWithDebInfo --output-on-failure
+      - run: python test/functional_test.py --pr-downloader-path build/src/RelWithDebInfo/pr-downloader.exe
+
+  verify-lockfile:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1

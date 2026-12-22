@@ -175,7 +175,7 @@ bool CSdp::filterDownloaded(std::unordered_set<std::string> const& downloaded_md
 	TRACE();
 	bool need_to_download = false;
 	for (FileData& filedata : files) {  // check which file are available on local
-		                                // disk -> create list of files to download
+	                                    // disk -> create list of files to download
 		HashMD5 fileMd5;
 		fileMd5.Set(filedata.md5, sizeof(filedata.md5));
 		if (downloaded_md5.find(fileMd5.toString()) == downloaded_md5.end()) {

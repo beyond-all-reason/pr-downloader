@@ -23,14 +23,14 @@ const static std::array<std::tuple<std::string, bool, std::string>, 13> opts_arr
 	{"version", false, "Show version of pr-downloader and quit"},
 	{"filesystem-writepath", true, "Set the directory with data, defaults to current dir"},
 	{"download-game", true,
-     "Download games by name or rapid tag, eg. 'GG 1.2', 'gg:test', 'rapid://gg:test'"},
+	 "Download games by name or rapid tag, eg. 'GG 1.2', 'gg:test', 'rapid://gg:test'"},
 	{"rapid-download", true, "Alias to --download-game"},
 	{"download-map", true, "Download maps by name"},
 	{"download-engine", true, "Download engines by version"},
 	{"rapid-validate", false, "Validates correctness of files in rapid pool"},
 	{"delete", false, "Delete invalid files when executing --rapid-validate"},
 	{"validate-sdp", true,
-     "Validate correctness of files in Sdp archive, takes full path to the Sdp file"},
+	 "Validate correctness of files in Sdp archive, takes full path to the Sdp file"},
 	{"dump-sdp", true, "Dump contents of Sdp file, takes full path to the Sdp file"},
 	{"disable-logging", false, "Disables logging"},
 	{"disable-fetch-depends", false, "Disables downloading of dependend archives"},
@@ -146,9 +146,9 @@ try {
 	std::vector<DownloadSearchItem> items;
 	for (auto [arg, cat] : std::array<std::pair<std::string, DownloadEnum::Category>, 4>{
 			 {{"download-map", DownloadEnum::CAT_MAP},
-	          {"download-game", DownloadEnum::CAT_GAME},
-	          {"rapid-download", DownloadEnum::CAT_GAME},
-	          {"download-engine", DownloadEnum::CAT_ENGINE}}}) {
+			  {"download-game", DownloadEnum::CAT_GAME},
+			  {"rapid-download", DownloadEnum::CAT_GAME},
+			  {"download-engine", DownloadEnum::CAT_ENGINE}}}) {
 		if (auto it = args.find(arg); it != args.end()) {
 			for (auto val : it->second) {
 				items.emplace_back(cat, val);
