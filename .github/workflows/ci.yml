@@ -31,7 +31,9 @@ jobs:
         with:
           submodules: true
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libboost-test-dev zlib1g-dev
-      - run: cmake -B build -DPRD_TESTS=ON && cmake --build build --parallel $(nproc)
+      - run: |
+          echo "::add-matcher::.github/matchers/compiler.json"
+          cmake -B build -DPRD_TESTS=ON && cmake --build build --parallel $(nproc)
       - run: ctest --test-dir build --output-on-failure
       - run: ./test/functional_test.py --pr-downloader-path build/src/pr-downloader
 
