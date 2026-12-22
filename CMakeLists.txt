@@ -40,7 +40,9 @@ if(UNIX)
 endif()
 if(NOT UNIX OR NOT TARGET prd::libcurl)
     find_package(CURL 7.85 REQUIRED)
-    add_library(prd::libcurl ALIAS CURL::libcurl)
+    # CURL::libcurl may itself be an ALIAS target, which CMake forbids aliasing again.
+    add_library(prd::libcurl INTERFACE IMPORTED GLOBAL)
+    target_link_libraries(prd::libcurl INTERFACE CURL::libcurl)
 endif()
 
 # ZLIB
