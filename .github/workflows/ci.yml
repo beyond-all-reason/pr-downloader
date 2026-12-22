@@ -61,7 +61,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           submodules: true
-      - run: '"$VCPKG_INSTALLATION_ROOT/vcpkg.exe" install --triplet "${{ matrix.triplet }}" curl zlib boost-test'
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.os }}-${{ matrix.triplet }}-curl-zlib-boost-test
+      - env:
+          VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}\vcpkg-cache,readwrite
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg.exe" install --triplet "${{ matrix.triplet }}" curl zlib boost-test
       - if: matrix.annotate
         run: echo "::add-matcher::.github/matchers/compiler.json"
       - run: |
