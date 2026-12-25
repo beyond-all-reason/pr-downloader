@@ -36,6 +36,10 @@ public:
 	bool setOption(const std::string& key, const std::string& value) override;
 
 	void addRemoteSdp(CSdp&& dsp);
+	/**
+	 * removes all sdps that were added from the repo with given url
+	 */
+	void removeRemoteSdps(const std::string& baseUrl);
 
 private:
 	bool updateRepos(const std::vector<std::string>& searchstrs);
