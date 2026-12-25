@@ -11,34 +11,48 @@
 HashGzip::HashGzip(std::unique_ptr<IHash> hash)
 	: subhash(std::move(hash))
 {
-	strm.zalloc = Z_NULL;
-	strm.zfree = Z_NULL;
-	strm.opaque = Z_NULL;
-	strm.avail_in = 0;
-	strm.next_in = Z_NULL;
-	[[maybe_unused]] int ret = inflateInit2(&strm, 32);
-	assert(ret == Z_OK);
 }
 
 HashGzip::~HashGzip()
 {
+	CloseStream();
+}
+
+void HashGzip::CloseStream()
+{
+	if (!stream_open)
+		return;
 	[[maybe_unused]] int ret = inflateEnd(&strm);
 	assert(ret == Z_OK);
+	stream_open = false;
 }
 
 void HashGzip::Init()
 {
 	isset = false;
-	error = false;
 	stream_done = false;
-	[[maybe_unused]] int ret = inflateReset(&strm);
+	// zlib keeps ~40KiB per inflate stream, and rapid creates one HashGzip per
+	// pool file to download, so we hold the stream only from Init to Final.
+	int ret;
+	if (stream_open) {
+		ret = inflateReset(&strm);
+	} else {
+		strm.zalloc = Z_NULL;
+		strm.zfree = Z_NULL;
+		strm.opaque = Z_NULL;
+		strm.avail_in = 0;
+		strm.next_in = Z_NULL;
+		ret = inflateInit2(&strm, 32);
+		stream_open = ret == Z_OK;
+	}
 	assert(ret == Z_OK);
+	error = ret != Z_OK;
 	subhash->Init();
 }
 
 void HashGzip::Update(const char* data, const int size)
 {
-	if (error || stream_done)
+	if (error || stream_done || !stream_open)
 		return;
 
 	constexpr int out_size = IO_BUF_SIZE * 2;  // * 2 because decompressing.
@@ -76,6 +90,7 @@ void HashGzip::Final()
 	if (!stream_done)
 		error = true;
 	subhash->Final();
+	CloseStream();
 }
 
 bool HashGzip::Set(const unsigned char* data, int size)

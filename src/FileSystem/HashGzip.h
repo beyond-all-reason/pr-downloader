@@ -41,8 +41,11 @@ public:
 	}
 
 private:
+	void CloseStream();
+
 	std::unique_ptr<IHash> subhash;
 	z_stream strm;
+	bool stream_open = false;
 	bool error = false;
 	bool stream_done = false;
 };
