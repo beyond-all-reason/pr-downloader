@@ -7,8 +7,7 @@
 #include "Logger.h"
 
 DownloadData::DownloadData(std::optional<IOThreadPool::Handle> handle)
-	: curlw(new CurlWrapper())
-	, thread_handle(std::move(handle))
+	: thread_handle(std::move(handle))
 {
 }
 
