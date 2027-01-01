@@ -3,7 +3,10 @@
 #include <unordered_map>
 #define BOOST_TEST_MODULE Float3
 #include <algorithm>
+#include <base64.h>
 #include <boost/test/unit_test.hpp>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <random>
@@ -14,6 +17,7 @@
 #include "FileSystem/HashGzip.h"
 #include "FileSystem/HashMD5.h"
 #include "FileSystem/HashSHA256.h"
+#include "FileSystem/SevenZipArchive.h"
 #include "Util.h"
 
 BOOST_AUTO_TEST_CASE(EscapeFilenameTest)
@@ -197,4 +201,122 @@ BOOST_AUTO_TEST_CASE(ParseArgumentsTest)
 		const char* argv[argc] = {"prd", "--opt1"};
 		BOOST_CHECK_THROW(parseArguments(argc, const_cast<char**>(argv), opts), ArgumentParseEx);
 	}
+}
+
+static void writeBase64File(const std::filesystem::path& path, const std::string& content)
+{
+	const std::string data = base64_decode(content);
+	std::ofstream out(path, std::ios::binary);
+	out.write(data.data(), data.size());
+}
+
+BOOST_AUTO_TEST_CASE(SevenZipArchiveTest)
+{
+	namespace fs = std::filesystem;
+
+	const fs::path tmpDir = fs::temp_directory_path() / "prd_7z_test";
+	std::error_code ec;
+	fs::remove_all(tmpDir, ec);
+	fs::create_directories(tmpDir);
+	struct Cleanup {
+		fs::path dir;
+		~Cleanup()
+		{
+			std::error_code ignore;
+			fs::remove_all(dir, ignore);
+		}
+	} cleanup{tmpDir};
+
+	// Non-existent archive must not crash on construction/destruction.
+	{
+		CSevenZipArchive missing((tmpDir / "does_not_exist.7z").string());
+		BOOST_CHECK_EQUAL(missing.NumFiles(), 0u);
+		std::vector<unsigned char> buf;
+		BOOST_CHECK(!missing.GetFile(0, buf));
+	}
+
+	// Corrupt archive must not crash or leak on construction/destruction.
+	{
+		const fs::path corruptPath = tmpDir / "corrupt.7z";
+		std::ofstream out(corruptPath, std::ios::binary);
+		out << "not a valid 7z archive";
+		out.close();
+
+		CSevenZipArchive corrupt(corruptPath.string());
+		BOOST_CHECK_EQUAL(corrupt.NumFiles(), 0u);
+	}
+
+	// Valid LZMA2 solid 7z archive containing "hello.txt" ("hello 7zip") and "sub/nested.txt"
+	// ("nested").
+	const fs::path samplePath = tmpDir / "sample.7z";
+	writeBase64File(
+		samplePath,
+		"N3q8ryccAAQgJWA2igAAAAAAAAAhAAAAAAAAAGn9kMsBAA9oZWxsbyA3emlwbmVzdGVkAAAAgTMHrg/PObAMB8hD"
+		"f0Gx+v3i+3npbT0Rfid2+sfLGwngxBCkh3WF25fe520WRatZVQ/nGF/gQ/WXqGorniFVxJ2hBVb5+Eu6pPtiQDV/"
+		"seoVoMVd9xwGY+BxeHQRioWJyE28oUoHbriw3Y7Vt34+8yAAAAAXBhQBCXYABwsBAAEjAwEBBV0AEAAADICaCgH/"
+		"JeTTAAA=");
+
+	{
+		CSevenZipArchive archive(samplePath.string());
+		BOOST_REQUIRE_EQUAL(archive.NumFiles(), 2u);
+
+		std::unordered_map<std::string, std::string> extracted;
+		for (unsigned int i = 0; i < archive.NumFiles(); ++i) {
+			std::string name;
+			int size = 0;
+			int mode = 0;
+			archive.FileInfo(i, name, size, mode);
+			std::vector<unsigned char> data;
+			BOOST_REQUIRE(archive.GetFile(i, data));
+			BOOST_CHECK_EQUAL(static_cast<int>(data.size()), size);
+			extracted[name] = std::string(data.begin(), data.end());
+		}
+		BOOST_CHECK_EQUAL(extracted["hello.txt"], "hello 7zip");
+		BOOST_CHECK_EQUAL(extracted["sub/nested.txt"], "nested");
+	}
+
+	// Test CFileSystem::extract on valid 7z archive.
+	const fs::path extractDir = tmpDir / "out";
+	BOOST_REQUIRE(fileSystem->extract(samplePath.string(), extractDir.string(), true));
+	{
+		std::ifstream in(extractDir / "hello.txt", std::ios::binary);
+		std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		BOOST_CHECK_EQUAL(content, "hello 7zip");
+	}
+	{
+		std::ifstream in(extractDir / "sub" / "nested.txt", std::ios::binary);
+		std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		BOOST_CHECK_EQUAL(content, "nested");
+	}
+
+	// 7z archive with path traversal entry "../evil.txt" must be rejected by extract().
+	const fs::path travPath = tmpDir / "trav.7z";
+	writeBase64File(
+		travPath,
+		"N3q8ryccAAQ7eDHoBAAAAAAAAAB2AAAAAAAAAL6UCfxub3BlAQQGAAEJBAAHCwEAAQEADAQACAoBED/RqwAABQIO"
+		"AYAZCwAAAAAAAAAAAAAAER8ALgAuAAAALgAuAC8AZQB2AGkAbAAuAHQAeAB0AAAAGQQAAAAAFBIBADcJO4Lji90B"
+		"+hw8guOL3QEVCgEAEIDtQSCApIEAAA==");
+	const fs::path travDst = tmpDir / "trav_out";
+	fs::create_directories(travDst);
+	BOOST_CHECK(!fileSystem->extract(travPath.string(), travDst.string(), true));
+	BOOST_CHECK(!fs::exists(tmpDir / "evil.txt"));
+
+	// Zip archive with "C:x.txt" and "dir/a:b.txt": on Windows ':' must be replaced in all path
+	// components, so that it's not treated as a drive letter or an alternate data stream.
+	const fs::path colonPath = tmpDir / "colon.zip";
+	writeBase64File(
+		colonPath,
+		"UEsDBBQAAAAAAAAAIVy379yDAQAAAAEAAAAHAAAAQzp4LnR4dDFQSwMEFAAAAAAAAAAhXA2+1RoBAAAAAQAAAAsA"
+		"AABkaXIvYTpiLnR4dDJQSwECFAMUAAAAAAAAACFct+/cgwEAAAABAAAABwAAAAAAAAAAAAAApAEAAAAAQzp4LnR4"
+		"dFBLAQIUAxQAAAAAAAAAIVwNvtUaAQAAAAEAAAALAAAAAAAAAAAAAACkASYAAABkaXIvYTpiLnR4dFBLBQYAAAAA"
+		"AgACAG4AAABQAAAAAAA=");
+	const fs::path colonDst = tmpDir / "colon_out";
+	BOOST_REQUIRE(fileSystem->extract(colonPath.string(), colonDst.string(), true));
+#ifdef _WIN32
+	BOOST_CHECK(fs::exists(colonDst / "C_x.txt"));
+	BOOST_CHECK(fs::exists(colonDst / "dir" / "a_b.txt"));
+#else
+	BOOST_CHECK(fs::exists(colonDst / "C:x.txt"));
+	BOOST_CHECK(fs::exists(colonDst / "dir" / "a:b.txt"));
+#endif
 }

@@ -73,7 +73,7 @@ static std::optional<std::string> GetFileName(const CSzArEx* db, int i)
 
 	// caller has archiveLock
 	const size_t utf16len = SzArEx_GetFileNameUtf16(db, i, nullptr);
-	if (utf16len >= bufferSize)
+	if (utf16len == 0 || utf16len >= bufferSize)
 		return std::nullopt;
 
 	SzArEx_GetFileNameUtf16(db, i, utf16Buffer);
@@ -90,18 +90,24 @@ static inline const char* GetErrorStr(int err)
 	switch (err) {
 		case SZ_OK:
 			return "OK";
-		case SZ_ERROR_FAIL:
-			return "Extracting failed";
-		case SZ_ERROR_CRC:
-			return "CRC error (archive corrupted?)";
-		case SZ_ERROR_INPUT_EOF:
-			return "Unexpected end of file (truncated?)";
+		case SZ_ERROR_DATA:
+			return "Data error";
 		case SZ_ERROR_MEM:
 			return "Out of memory";
+		case SZ_ERROR_CRC:
+			return "CRC error (archive corrupted?)";
 		case SZ_ERROR_UNSUPPORTED:
 			return "Unsupported archive";
+		case SZ_ERROR_INPUT_EOF:
+			return "Unexpected end of file (truncated?)";
+		case SZ_ERROR_READ:
+			return "Read error";
+		case SZ_ERROR_FAIL:
+			return "Extracting failed";
 		case SZ_ERROR_NO_ARCHIVE:
 			return "Archive not found";
+		case SZ_ERROR_ARCHIVE:
+			return "Invalid archive";
 	}
 
 	return "Unknown error";
@@ -114,15 +120,22 @@ CSevenZipArchive::CSevenZipArchive(const std::string& name)
 {
 	constexpr const size_t kInputBufSize = (size_t)1 << 18;
 
+	File_Construct(&archiveStream.file);
+	SzArEx_Init(&db);
+
 #ifdef _WIN32
 	WRes wres = InFile_OpenW(&archiveStream.file, s2ws(name).c_str());
-#else
-	WRes wres = InFile_Open(&archiveStream.file, name.c_str());
-#endif
 	if (wres != 0) {
-		LOG_ERROR("Error opening %s %s", name.c_str(), strerror(wres));
+		LOG_ERROR("Error opening %s: code %u", name.c_str(), static_cast<unsigned>(wres));
 		return;
 	}
+#else
+	WRes wres = InFile_Open(&archiveStream.file, name.c_str());
+	if (wres != 0) {
+		LOG_ERROR("Error opening %s: %s", name.c_str(), strerror(wres));
+		return;
+	}
+#endif
 
 	FileInStream_CreateVTable(&archiveStream);
 	archiveStream.wres = 0;
@@ -132,11 +145,9 @@ CSevenZipArchive::CSevenZipArchive(const std::string& name)
 	lookStream.buf = static_cast<Byte*>(ISzAlloc_Alloc(&allocImp, kInputBufSize));
 	assert(lookStream.buf != NULL);
 	lookStream.bufSize = kInputBufSize;
-	LookToRead2_Init(&lookStream);
+	LookToRead2_INIT(&lookStream);
 
 	CrcGenerateTable();
-
-	SzArEx_Init(&db);
 
 	const SRes res = SzArEx_Open(&db, &lookStream.vt, &allocImp, &allocTempImp);
 	if (res == SZ_OK) {
@@ -178,14 +189,10 @@ CSevenZipArchive::CSevenZipArchive(const std::string& name)
 
 CSevenZipArchive::~CSevenZipArchive()
 {
-	if (outBuffer != nullptr) {
-		IAlloc_Free(&allocImp, outBuffer);
-	}
-	if (isOpen) {
-		File_Close(&archiveStream.file);
-	}
-	ISzAlloc_Free(&allocImp, lookStream.buf);
+	ISzAlloc_Free(&allocImp, outBuffer);
 	SzArEx_Free(&db, &allocImp);
+	ISzAlloc_Free(&allocImp, lookStream.buf);
+	File_Close(&archiveStream.file);
 }
 
 unsigned int CSevenZipArchive::NumFiles() const
@@ -195,6 +202,10 @@ unsigned int CSevenZipArchive::NumFiles() const
 
 bool CSevenZipArchive::GetFile(unsigned int fid, std::vector<unsigned char>& buffer)
 {
+	if (!isOpen || fid >= fileData.size()) {
+		return false;
+	}
+
 	// Get 7zip to decompress it
 	size_t offset;
 	size_t outSizeProcessed;
