@@ -42,6 +42,11 @@ void CRapidDownloader::addRemoteSdp(CSdp&& sdp)
 	sdps.push_back(std::move(sdp));
 }
 
+void CRapidDownloader::removeRemoteSdps(const std::string& baseUrl)
+{
+	sdps.remove_if([&baseUrl](const CSdp& sdp) { return sdp.getBaseUrl() == baseUrl; });
+}
+
 bool CRapidDownloader::list_compare(const CSdp& first, const CSdp& second)
 {
 	const std::string& name1 = first.getShortName();

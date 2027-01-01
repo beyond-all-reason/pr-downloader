@@ -37,7 +37,6 @@ public:
 private:
 	std::string repourl;
 	CRapidDownloader* rapid;
-	std::vector<CSdp*> sdps;
 	std::string tmpFile;
 	std::string shortname;
 };

@@ -46,6 +46,13 @@ public:
 		return shortname;
 	}
 	/**
+	 * returns the url of the repo this sdp comes from
+	 */
+	const std::string& getBaseUrl() const
+	{
+		return baseUrl;
+	}
+	/**
 	 * returns the shortname, for example ba:stable
 	 */
 	const std::vector<std::string>& getDepends() const

@@ -66,7 +66,8 @@ bool CRepo::parse()
 	}
 
 	char buf[IO_BUF_SIZE];
-	sdps.clear();
+	// Every search parses the repo again, drop what the previous one added.
+	rapid->removeRemoteSdps(repourl);
 	while ((gzgets(fp, buf, sizeof(buf))) != Z_NULL) {
 		for (unsigned int i = 0; i < sizeof(buf); i++) {
 			if (buf[i] == '\n') {
