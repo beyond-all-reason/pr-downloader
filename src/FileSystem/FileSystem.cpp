@@ -601,9 +601,6 @@ static bool isSafeArchiveEntryPath(const std::string& name)
 		if (part == "..") {
 			return false;
 		}
-		if (start == 0 && part.find(':') != std::string_view::npos) {
-			return false;
-		}
 		if (end == name.size()) {
 			break;
 		}
@@ -646,9 +643,16 @@ bool CFileSystem::extract(const std::string& filename, const std::string& dstdir
 			return false;
 		}
 #ifdef _WIN32
-		for (unsigned int i = 0; i < name.length(); i++) {  // replace / with \ on win32
-			if (name[i] == '/')
-				name[i] = PATH_DELIMITER;
+		// Replace / with \ and, same as 7zMain.c from LZMA SDK, characters not allowed in
+		// Windows file names with _. Importantly, this covers ':' used in drive letters and
+		// NTFS alternate data streams.
+		for (char& c : name) {
+			if (c == '/') {
+				c = PATH_DELIMITER;
+			} else if (static_cast<unsigned char>(c) < 0x20 ||
+			           std::string_view(":*?<>|\"").find(c) != std::string_view::npos) {
+				c = '_';
+			}
 		}
 #endif
 		std::string tmp = dstdir;

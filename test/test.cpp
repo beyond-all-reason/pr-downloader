@@ -3,6 +3,7 @@
 #include <unordered_map>
 #define BOOST_TEST_MODULE Float3
 #include <algorithm>
+#include <base64.h>
 #include <boost/test/unit_test.hpp>
 #include <filesystem>
 #include <fstream>
@@ -202,6 +203,13 @@ BOOST_AUTO_TEST_CASE(ParseArgumentsTest)
 	}
 }
 
+static void writeBase64File(const std::filesystem::path& path, const std::string& content)
+{
+	const std::string data = base64_decode(content);
+	std::ofstream out(path, std::ios::binary);
+	out.write(data.data(), data.size());
+}
+
 BOOST_AUTO_TEST_CASE(SevenZipArchiveTest)
 {
 	namespace fs = std::filesystem;
@@ -240,24 +248,13 @@ BOOST_AUTO_TEST_CASE(SevenZipArchiveTest)
 
 	// Valid LZMA2 solid 7z archive containing "hello.txt" ("hello 7zip") and "sub/nested.txt"
 	// ("nested").
-	constexpr unsigned char sample7z[] = {
-		55,  122, 188, 175, 39,  28,  0,   4,   32,  37,  96,  54,  138, 0,   0,   0,   0,
-		0,   0,   0,   33,  0,   0,   0,   0,   0,   0,   0,   105, 253, 144, 203, 1,   0,
-		15,  104, 101, 108, 108, 111, 32,  55,  122, 105, 112, 110, 101, 115, 116, 101, 100,
-		0,   0,   0,   129, 51,  7,   174, 15,  207, 57,  176, 12,  7,   200, 67,  127, 65,
-		177, 250, 253, 226, 251, 121, 233, 109, 61,  17,  126, 39,  118, 250, 199, 203, 27,
-		9,   224, 196, 16,  164, 135, 117, 133, 219, 151, 222, 231, 109, 22,  69,  171, 89,
-		85,  15,  231, 24,  95,  224, 67,  245, 151, 168, 106, 43,  158, 33,  85,  196, 157,
-		161, 5,   86,  249, 248, 75,  186, 164, 251, 98,  64,  53,  127, 177, 234, 21,  160,
-		197, 93,  247, 28,  6,   99,  224, 113, 120, 116, 17,  138, 133, 137, 200, 77,  188,
-		161, 74,  7,   110, 184, 176, 221, 142, 213, 183, 126, 62,  243, 32,  0,   0,   0,
-		23,  6,   20,  1,   9,   118, 0,   7,   11,  1,   0,   1,   35,  3,   1,   1,   5,
-		93,  0,   16,  0,   0,   12,  128, 154, 10,  1,   255, 37,  228, 211, 0,   0};
 	const fs::path samplePath = tmpDir / "sample.7z";
-	{
-		std::ofstream out(samplePath, std::ios::binary);
-		out.write(reinterpret_cast<const char*>(sample7z), sizeof(sample7z));
-	}
+	writeBase64File(
+		samplePath,
+		"N3q8ryccAAQgJWA2igAAAAAAAAAhAAAAAAAAAGn9kMsBAA9oZWxsbyA3emlwbmVzdGVkAAAAgTMHrg/PObAMB8hD"
+		"f0Gx+v3i+3npbT0Rfid2+sfLGwngxBCkh3WF25fe520WRatZVQ/nGF/gQ/WXqGorniFVxJ2hBVb5+Eu6pPtiQDV/"
+		"seoVoMVd9xwGY+BxeHQRioWJyE28oUoHbriw3Y7Vt34+8yAAAAAXBhQBCXYABwsBAAEjAwEBBV0AEAAADICaCgH/"
+		"JeTTAAA=");
 
 	{
 		CSevenZipArchive archive(samplePath.string());
@@ -293,23 +290,33 @@ BOOST_AUTO_TEST_CASE(SevenZipArchiveTest)
 	}
 
 	// 7z archive with path traversal entry "../evil.txt" must be rejected by extract().
-	constexpr unsigned char trav7z[] = {
-		55,  122, 188, 175, 39,  28,  0,   4,   59,  120, 49,  232, 4,   0,   0,   0,   0,   0,
-		0,   0,   118, 0,   0,   0,   0,   0,   0,   0,   190, 148, 9,   252, 110, 111, 112, 101,
-		1,   4,   6,   0,   1,   9,   4,   0,   7,   11,  1,   0,   1,   1,   0,   12,  4,   0,
-		8,   10,  1,   16,  63,  209, 171, 0,   0,   5,   2,   14,  1,   128, 25,  11,  0,   0,
-		0,   0,   0,   0,   0,   0,   0,   0,   0,   17,  31,  0,   46,  0,   46,  0,   0,   0,
-		46,  0,   46,  0,   47,  0,   101, 0,   118, 0,   105, 0,   108, 0,   46,  0,   116, 0,
-		120, 0,   116, 0,   0,   0,   25,  4,   0,   0,   0,   0,   20,  18,  1,   0,   55,  9,
-		59,  130, 227, 139, 221, 1,   250, 28,  60,  130, 227, 139, 221, 1,   21,  10,  1,   0,
-		16,  128, 237, 65,  32,  128, 164, 129, 0,   0};
 	const fs::path travPath = tmpDir / "trav.7z";
-	{
-		std::ofstream out(travPath, std::ios::binary);
-		out.write(reinterpret_cast<const char*>(trav7z), sizeof(trav7z));
-	}
+	writeBase64File(
+		travPath,
+		"N3q8ryccAAQ7eDHoBAAAAAAAAAB2AAAAAAAAAL6UCfxub3BlAQQGAAEJBAAHCwEAAQEADAQACAoBED/RqwAABQIO"
+		"AYAZCwAAAAAAAAAAAAAAER8ALgAuAAAALgAuAC8AZQB2AGkAbAAuAHQAeAB0AAAAGQQAAAAAFBIBADcJO4Lji90B"
+		"+hw8guOL3QEVCgEAEIDtQSCApIEAAA==");
 	const fs::path travDst = tmpDir / "trav_out";
 	fs::create_directories(travDst);
 	BOOST_CHECK(!fileSystem->extract(travPath.string(), travDst.string(), true));
 	BOOST_CHECK(!fs::exists(tmpDir / "evil.txt"));
+
+	// Zip archive with "C:x.txt" and "dir/a:b.txt": on Windows ':' must be replaced in all path
+	// components, so that it's not treated as a drive letter or an alternate data stream.
+	const fs::path colonPath = tmpDir / "colon.zip";
+	writeBase64File(
+		colonPath,
+		"UEsDBBQAAAAAAAAAIVy379yDAQAAAAEAAAAHAAAAQzp4LnR4dDFQSwMEFAAAAAAAAAAhXA2+1RoBAAAAAQAAAAsA"
+		"AABkaXIvYTpiLnR4dDJQSwECFAMUAAAAAAAAACFct+/cgwEAAAABAAAABwAAAAAAAAAAAAAApAEAAAAAQzp4LnR4"
+		"dFBLAQIUAxQAAAAAAAAAIVwNvtUaAQAAAAEAAAALAAAAAAAAAAAAAACkASYAAABkaXIvYTpiLnR4dFBLBQYAAAAA"
+		"AgACAG4AAABQAAAAAAA=");
+	const fs::path colonDst = tmpDir / "colon_out";
+	BOOST_REQUIRE(fileSystem->extract(colonPath.string(), colonDst.string(), true));
+#ifdef _WIN32
+	BOOST_CHECK(fs::exists(colonDst / "C_x.txt"));
+	BOOST_CHECK(fs::exists(colonDst / "dir" / "a_b.txt"));
+#else
+	BOOST_CHECK(fs::exists(colonDst / "C:x.txt"));
+	BOOST_CHECK(fs::exists(colonDst / "dir" / "a:b.txt"));
+#endif
 }
