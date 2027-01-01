@@ -1,3 +1,6 @@
 [submodule "src/lib/readerwriterqueue"]
 	path = src/lib/readerwriterqueue
 	url = https://github.com/cameron314/readerwriterqueue.git
+[submodule "src/lib/jsoncpp"]
+	path = src/lib/jsoncpp
+	url = https://github.com/open-source-parsers/jsoncpp.git
