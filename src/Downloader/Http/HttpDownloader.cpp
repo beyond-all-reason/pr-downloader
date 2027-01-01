@@ -38,6 +38,7 @@
 #include "FileSystem/File.h"
 #include "FileSystem/FileSystem.h"
 #include "FileSystem/HashMD5.h"
+#include "FileSystem/HashSHA256.h"
 #include "IOThreadPool.h"
 #include "Logger.h"
 #include "Throttler.h"
@@ -95,19 +96,34 @@ bool CHttpDownloader::DownloadUrl(const std::string& url, std::string& res)
 	d.download = nullptr;
 	if (curlres != CURLE_OK) {
 		LOG_ERROR("Error in curl %s (%s)", curl_easy_strerror(curlres), curlw.GetError().c_str());
+		return false;
 	}
-	return curlres == CURLE_OK;
+	long http_code = 0;
+	curl_easy_getinfo(curlw.GetHandle(), CURLINFO_RESPONSE_CODE, &http_code);
+	if (http_code != 200) {
+		LOG_ERROR("HTTP %ld from %s", http_code, url.c_str());
+		return false;
+	}
+	return true;
 }
 
-static std::string getRequestUrl(const std::string& name, DownloadEnum::Category cat)
+// PRD_HTTP_SEARCH_URL holds one or more search URLs separated by spaces.
+static std::vector<std::string> getSearchUrls()
 {
-	std::string http_search_url = HTTP_SEARCH_URL;
-	const char* http_search_url_env = std::getenv("PRD_HTTP_SEARCH_URL");
-	if (http_search_url_env != nullptr) {
-		http_search_url = http_search_url_env;
+	const char* env_urls = std::getenv("PRD_HTTP_SEARCH_URL");
+	std::istringstream stream(env_urls != nullptr ? env_urls : HTTP_SEARCH_URL);
+	std::vector<std::string> urls;
+	std::string url;
+	while (stream >> url) {
+		urls.push_back(url);
 	}
+	return urls;
+}
 
-	std::string url = http_search_url + std::string("?");
+static std::string getRequestUrl(const std::string& search_url, const std::string& name,
+                                 DownloadEnum::Category cat)
+{
+	std::string url = search_url + std::string("?");
 	if (cat != DownloadEnum::CAT_NONE) {
 		url += "category=" + CurlWrapper::EscapeUrl(DownloadEnum::getCat(cat)) + std::string("&");
 	}
@@ -187,6 +203,10 @@ bool CHttpDownloader::ParseResult(const std::string& /*name*/, const std::string
 			dl->hash->Set(resfile["md5"].asString());
 			dl->out_hash = std::make_unique<HashMD5>();
 			dl->write_md5sum = true;
+		} else if (resfile["sha256"].isString()) {
+			dl->hash = std::make_unique<HashSHA256>();
+			dl->hash->Set(resfile["sha256"].asString());
+			dl->out_hash = std::make_unique<HashSHA256>();
 		}
 		if (resfile["size"].isInt()) {
 			dl->size = resfile["size"].asInt();
@@ -205,25 +225,50 @@ bool CHttpDownloader::ParseResult(const std::string& /*name*/, const std::string
 	return true;
 }
 
+// Asks one search service for the item and adds what it finds to res. Marks
+// the item found when anything was added. False when the request or its
+// answer failed, in which case nothing is added.
+static bool searchUrl(const std::string& search_url, DownloadSearchItem& item,
+                      std::list<IDownload*>& res)
+{
+	std::string dlres;
+	const std::string url = getRequestUrl(search_url, item.name, item.category);
+	if (!CHttpDownloader::DownloadUrl(url, dlres)) {
+		LOG_ERROR("Error downloading %s %s", url.c_str(), dlres.c_str());
+		return false;
+	}
+	std::list<IDownload*> found;
+	if (!CHttpDownloader::ParseResult(item.name, dlres, found)) {
+		IDownloader::freeResult(found);
+		return false;
+	}
+	item.found = !found.empty();
+	res.splice(res.end(), found);
+	return true;
+}
+
 bool CHttpDownloader::search(std::list<IDownload*>& res,
                              const std::vector<DownloadSearchItem*>& items)
 {
 	TRACE();
+	const std::vector<std::string> search_urls = getSearchUrls();
 	for (auto& item : items) {
 		if (item->found) {
 			continue;
 		}
 		LOG_DEBUG("%s", item->name.c_str());
-		std::string dlres;
-		const std::string url = getRequestUrl(item->name, item->category);
-		if (!DownloadUrl(url, dlres)) {
-			LOG_ERROR("Error downloading %s %s", url.c_str(), dlres.c_str());
+		// Ask each URL in turn until one has the item. The search fails only
+		// when every URL failed to answer.
+		bool answered = search_urls.empty();
+		for (const std::string& search_url : search_urls) {
+			answered = searchUrl(search_url, *item, res) || answered;
+			if (item->found) {
+				break;
+			}
+		}
+		if (!answered) {
 			return false;
 		}
-		if (!ParseResult(item->name, dlres, res)) {
-			return false;
-		}
-		item->found = true;
 	}
 	return true;
 }

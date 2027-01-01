@@ -13,6 +13,7 @@
 #include "FileSystem/FileSystem.h"
 #include "FileSystem/HashGzip.h"
 #include "FileSystem/HashMD5.h"
+#include "FileSystem/HashSHA256.h"
 #include "Util.h"
 
 BOOST_AUTO_TEST_CASE(EscapeFilenameTest)
@@ -59,6 +60,45 @@ BOOST_AUTO_TEST_CASE(HashGzipTest)
 	gzip_hash.Update(reinterpret_cast<char*>(input), input_size);
 	gzip_hash.Final();
 	BOOST_CHECK(gzip_hash.get(0) == 255);
+}
+
+static std::string sha256Of(const std::string& input)
+{
+	HashSHA256 hash;
+	hash.Init();
+	hash.Update(input.data(), static_cast<int>(input.size()));
+	hash.Final();
+	return hash.toString();
+}
+
+BOOST_AUTO_TEST_CASE(HashSHA256Test)
+{
+	// NIST FIPS 180-2 test vectors.
+	BOOST_CHECK_EQUAL(sha256Of(""),
+	                  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+	BOOST_CHECK_EQUAL(sha256Of("abc"),
+	                  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+	BOOST_CHECK_EQUAL(sha256Of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+	                  "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+
+	HashSHA256 million;
+	million.Init();
+	const std::string chunk(1000, 'a');
+	for (int i = 0; i < 1000; ++i) {
+		million.Update(chunk.data(), static_cast<int>(chunk.size()));
+	}
+	million.Final();
+	BOOST_CHECK_EQUAL(million.toString(),
+	                  "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+
+	HashSHA256 expected;
+	BOOST_CHECK(expected.IHash::Set(
+		std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")));
+	HashSHA256 computed;
+	computed.Init();
+	computed.Update("abc", 3);
+	computed.Final();
+	BOOST_CHECK(expected.compare(&computed));
 }
 
 BOOST_AUTO_TEST_CASE(IOThreadPoolTest)
