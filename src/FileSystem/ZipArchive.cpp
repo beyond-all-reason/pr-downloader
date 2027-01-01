@@ -16,10 +16,13 @@ CZipArchive::CZipArchive(const std::string& archiveName)
 		return;
 	}
 
+	// number_entry comes straight from the archive, don't trust it for allocations.
 	unz_global_info64 globalZipInfo{};
-	if (unzGetGlobalInfo64(zip, &globalZipInfo) == UNZ_OK) {
-		fileData.reserve(globalZipInfo.number_entry);
+	if (unzGetGlobalInfo64(zip, &globalZipInfo) != UNZ_OK) {
+		LOG_ERROR("Error reading %s", archiveName.c_str());
+		return;
 	}
+	ZPOS64_T entriesRead = 0;
 
 	// We need to map file positions to speed up opening later
 	for (int ret = unzGoToFirstFile(zip); ret == UNZ_OK; ret = unzGoToNextFile(zip)) {
@@ -28,8 +31,9 @@ CZipArchive::CZipArchive(const std::string& archiveName)
 
 		if (unzGetCurrentFileInfo(zip, &info, fName, sizeof(fName), nullptr, 0, nullptr, 0) !=
 		    UNZ_OK) {
-			continue;
+			break;
 		}
+		++entriesRead;
 		fName[sizeof(fName) - 1] = '\0';
 
 		const std::string fLowerName = fName;
@@ -54,6 +58,16 @@ CZipArchive::CZipArchive(const std::string& archiveName)
 		}
 		fileData.push_back(std::move(fd));
 		//		lcNameIndex[fLowerName] = fileData.size() - 1;
+	}
+
+	// Iteration stops at the first malformed entry. Reject the whole archive then, so it's not
+	// silently extracted only partially. This compares counts instead of checking for
+	// UNZ_END_OF_LIST_OF_FILE because minizip doesn't return it for archives with 0 or 65535 files.
+	if (entriesRead < globalZipInfo.number_entry) {
+		LOG_ERROR("Malformed archive %s: read only %llu of %llu entries", archiveName.c_str(),
+		          static_cast<unsigned long long>(entriesRead),
+		          static_cast<unsigned long long>(globalZipInfo.number_entry));
+		fileData.clear();
 	}
 }
 

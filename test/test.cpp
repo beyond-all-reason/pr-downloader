@@ -320,3 +320,59 @@ BOOST_AUTO_TEST_CASE(SevenZipArchiveTest)
 	BOOST_CHECK(fs::exists(colonDst / "dir" / "a:b.txt"));
 #endif
 }
+
+BOOST_AUTO_TEST_CASE(MalformedZipArchiveTest)
+{
+	namespace fs = std::filesystem;
+
+	const fs::path tmpDir = fs::temp_directory_path() / "prd_zip_test";
+	std::error_code ec;
+	fs::remove_all(tmpDir, ec);
+	fs::create_directories(tmpDir);
+	struct Cleanup {
+		fs::path dir;
+		~Cleanup()
+		{
+			std::error_code ignore;
+			fs::remove_all(dir, ignore);
+		}
+	} cleanup{tmpDir};
+
+	const auto extract = [&](const std::string& name, const std::string& content) {
+		const fs::path path = tmpDir / (name + ".zip");
+		writeBase64File(path, content);
+		return fileSystem->extract(path.string(), (tmpDir / name).string(), true);
+	};
+
+	// Zip with a.txt, b.txt, c.txt where central directory entry of b.txt has invalid signature.
+	// Must fail instead of extracting only a.txt.
+	BOOST_CHECK(!extract(
+		"bad_signature",
+		"UEsDBBQAAAAAAAAAIQAtcwfwAwAAAAMAAAAFAAAAYS50eHRhYWFQSwMEFAAAAAAAAAAhAA3PZUADAAAAAwAAAAUA"
+		"AABiLnR4dGJiYlBLAwQUAAAAAAAAACEA7aS7LwMAAAADAAAABQAAAGMudHh0Y2NjUEsBAhQDFAAAAAAAAAAhAC1z"
+		"B/ADAAAAAwAAAAUAAAAAAAAAAAAAAKSBAAAAAGEudHh0UEsAABQDFAAAAAAAAAAhAA3PZUADAAAAAwAAAAUAAAAA"
+		"AAAAAAAAAKSBJgAAAGIudHh0UEsBAhQDFAAAAAAAAAAhAO2kuy8DAAAAAwAAAAUAAAAAAAAAAAAAAKSBTAAAAGMu"
+		"dHh0UEsFBgAAAAADAAMAmQAAAHIAAAAAAA=="));
+	BOOST_CHECK(!fs::exists(tmpDir / "bad_signature" / "a.txt"));
+
+	// Same files, but b.txt has a stray byte in the extra field. Whether it's accepted depends on
+	// the minizip version, but success must mean that all the files were extracted.
+	const bool badExtraExtracted = extract(
+		"bad_extra",
+		"UEsDBBQAAAAAAAAAIQAtcwfwAwAAAAMAAAAFAAAAYS50eHRhYWFQSwMEFAAAAAAAAAAhAA3PZUADAAAAAwAAAAUA"
+		"AABiLnR4dGJiYlBLAwQUAAAAAAAAACEA7aS7LwMAAAADAAAABQAAAGMudHh0Y2NjUEsBAhQDFAAAAAAAAAAhAC1z"
+		"B/ADAAAAAwAAAAUAAAAAAAAAAAAAAKSBAAAAAGEudHh0UEsBAhQDFAAAAAAAAAAhAA3PZUADAAAAAwAAAAUAAQAA"
+		"AAAAAAAAAKSBJgAAAGIudHh0AFBLAQIUAxQAAAAAAAAAIQDtpLsvAwAAAAMAAAAFAAAAAAAAAAAAAACkgUwAAABj"
+		"LnR4dFBLBQYAAAAAAwADAJoAAAByAAAAAAA=");
+	if (badExtraExtracted) {
+		BOOST_CHECK(fs::exists(tmpDir / "bad_extra" / "a.txt"));
+		BOOST_CHECK(fs::exists(tmpDir / "bad_extra" / "b.txt"));
+		BOOST_CHECK(fs::exists(tmpDir / "bad_extra" / "c.txt"));
+	}
+
+	// ZIP64 end of central directory claiming 2^60 entries must not abort on allocation.
+	BOOST_CHECK(!extract(
+		"bad_count",
+		"UEsGBiwAAAAAAAAALQAtAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAABQSwYHAAAAAAAA"
+		"AAAAAAAAAQAAAFBLBQYAAAAA////////////////AAA="));
+}
