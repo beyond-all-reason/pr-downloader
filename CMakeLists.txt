@@ -58,7 +58,15 @@ if(UNIX)
 endif()
 if(NOT jsoncpp_FOUND)
     message(STATUS "Not found jsoncpp in system, using integrated version")
-    add_subdirectory(src/lib/jsoncpp)
+    add_library(pr-jsoncpp
+        src/lib/jsoncpp/src/lib_json/json_value.cpp
+        src/lib/jsoncpp/src/lib_json/json_reader.cpp
+        src/lib/jsoncpp/src/lib_json/json_writer.cpp
+    )
+    target_include_directories(pr-jsoncpp
+        PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/lib/jsoncpp/include>
+    )
+    set_target_properties(pr-jsoncpp PROPERTIES POSITION_INDEPENDENT_CODE ON)
     add_library(prd::jsoncpp ALIAS pr-jsoncpp)
 endif()
 
